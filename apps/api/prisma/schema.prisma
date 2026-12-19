@@ -1,0 +1,240 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==========================================
+// ENUMS
+// ==========================================
+
+enum UserRole {
+  STUDENT
+  INSTRUCTOR
+  ADMIN
+}
+
+enum LearningMode {
+  SELF_PACED
+  INSTRUCTOR_LED
+  HYBRID
+}
+
+enum LessonType {
+  TEXT
+  VIDEO
+  AUDIO
+  PRACTICAL
+  QUIZ
+  RESOURCE
+  PROJECT
+}
+
+// ==========================================
+// USER
+// ==========================================
+
+model User {
+  id           String       @id @default(cuid())
+  name         String
+  email        String       @unique
+  passwordHash String
+  role         UserRole     @default(STUDENT)
+  enrollments  Enrollment[]
+
+  instructedCourses Course[] @relation("CourseInstructor")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ==========================================
+// CATEGORY
+// ==========================================
+
+model Category {
+  id          String  @id @default(cuid())
+  name        String  @unique
+  description String? @db.Text
+  icon        String?
+  color       String?
+
+  courses Course[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ==========================================
+// COURSE
+// ==========================================
+
+model Course {
+  id          String  @id @default(cuid())
+  title       String
+  description String  @db.Text
+  category    String
+  level       String  @default("Beginner")
+  duration    Int     @default(0)
+  published   Boolean @default(false)
+
+  learningMode LearningMode @default(SELF_PACED)
+
+  categoryId  String?
+  categoryRef Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  instructorId String?
+  instructor   User?   @relation("CourseInstructor", fields: [instructorId], references: [id], onDelete: SetNull)
+
+  modules     Module[]
+  enrollments Enrollment[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([categoryId])
+  @@index([instructorId])
+}
+
+// ==========================================
+// MODULE
+// ==========================================
+
+model Module {
+  id          String  @id @default(cuid())
+  courseId    String
+  title       String
+  description String? @db.Text
+  position    Int
+
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  lessons Lesson[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([courseId, position])
+}
+
+// ==========================================
+// LESSON
+// ==========================================
+
+model Lesson {
+  id          String     @id @default(cuid())
+  moduleId    String
+  title       String
+  description String?    @db.Text
+  content     String?    @db.Text
+  mediaUrl    String?
+  resourceUrl String?
+  type        LessonType @default(TEXT)
+  duration    Int        @default(0)
+  position    Int
+  isRequired  Boolean    @default(true)
+
+  module Module @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+
+  progress         LessonProgress[]
+  learningSessions LearningSession[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([moduleId, position])
+}
+
+// ==========================================
+// ENROLLMENT
+// ==========================================
+
+model Enrollment {
+  id              String   @id @default(cuid())
+  userId          String
+  courseId        String
+  progressPercent Int      @default(0)
+  completed       Boolean  @default(false)
+  enrolledAt      DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  lessonProgress   LessonProgress[]
+  learningSessions LearningSession[]
+  practiceLogs     PracticeLog[]
+
+  @@unique([userId, courseId])
+  @@index([userId])
+  @@index([courseId])
+}
+
+// ==========================================
+// LESSON PROGRESS
+// ==========================================
+
+model LessonProgress {
+  id           String    @id @default(cuid())
+  enrollmentId String
+  lessonId     String
+  completed    Boolean   @default(false)
+  completedAt  DateTime?
+  lastAccessed DateTime  @default(now())
+
+  enrollment Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([enrollmentId, lessonId])
+  @@index([lessonId])
+}
+
+// ==========================================
+// AUTOMATIC LEARNING TIME
+// ==========================================
+
+model LearningSession {
+  id              String    @id @default(cuid())
+  enrollmentId    String
+  lessonId        String?
+  startedAt       DateTime  @default(now())
+  endedAt         DateTime?
+  lastHeartbeatAt DateTime  @default(now())
+  durationSeconds Int       @default(0)
+
+  enrollment Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+
+  lesson Lesson? @relation(fields: [lessonId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([enrollmentId, startedAt])
+  @@index([lessonId])
+}
+
+// ==========================================
+// INDEPENDENT PRACTICE
+// ==========================================
+
+model PracticeLog {
+  id              String   @id @default(cuid())
+  enrollmentId    String
+  durationSeconds Int
+  notes           String?  @db.Text
+  practicedAt     DateTime @default(now())
+
+  enrollment Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([enrollmentId, practicedAt])
+}
